@@ -26,33 +26,6 @@ jobs:
           set +x
           git clone -q --depth 1 "https://x-access-token:${GH_PAT}@github.com/${VOX_REPO}.git" vox >/dev/null 2>&1; echo "fetch1 $?"
           git clone -q --depth 1 "https://x-access-token:${GH_PAT}@github.com/${RNS_REPO}.git" rns >/dev/null 2>&1; echo "fetch2 $?"
-
-on:
-  workflow_dispatch:
-
-permissions: {}
-
-concurrency:
-  group: cinema-run
-  cancel-in-progress: false
-
-jobs:
-  run:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: ci
-      - name: Fetch
-        env:
-          GH_PAT: ${{ secrets.GH_PAT }}
-          VOX_REPO: ${{ secrets.VOX_REPO }}
-          RNS_REPO: ${{ secrets.RNS_REPO }}
-        run: |
-          set +x
-          git clone -q --depth 1 "https://x-access-token:${GH_PAT}@github.com/${VOX_REPO}.git" vox >/dev/null 2>&1; echo "fetch1 $?"
-          git clone -q --depth 1 "https://x-access-token:${GH_PAT}@github.com/${RNS_REPO}.git" rns >/dev/null 2>&1; echo "fetch2 $?"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -66,7 +39,11 @@ jobs:
           CARDIMAGE_DIR: ${{ github.workspace }}/ci/cardimage
         run: |
           cd vox
-          python -u vox_rotating_github.py
+          set +e
+          python -u vox_rotating_github.py 2>&1 | sed -u -E 's#(https://api\.telegram\.org/bot)[^/ ]+#\1[REDACTED]#g'
+          rc=${PIPESTATUS[0]}
+          echo "vox exit $rc"
+          exit "$rc"
       - name: Renaissance
         if: always()
         env:
