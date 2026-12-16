@@ -52,7 +52,7 @@ jobs:
           echo "vox exit $rc"
           exit "$rc"
       - name: Renaissance
-        if: always()
+        if: false  # This runner's verified bot is dedicated to VOX Almaza Dune/Jumanji alerts.
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
