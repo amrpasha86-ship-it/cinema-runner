@@ -115,7 +115,11 @@ def render_png(out_path, badge, accent, movie, rows, poster_path=None,
 #
 # A ring of ticks with the showtimes placed on it. Presentation only; the
 # caller passes the same (icon, text) rows that render_png uses.
+#
+# User-facing text is Arabic: film, cinema, date and the ص/م marker are
+# localised here, format names (IMAX, 4DX, MAX, GOLD) stay as VOX writes them.
 
+import datetime as _dt
 import math as _math
 import re as _re
 
@@ -123,7 +127,55 @@ DIAL_W, DIAL_H = 1080, 1350
 _TIME_RE = _re.compile(r"^(\d{1,2}:\d{2})\s*(am|pm|a\.m\.|p\.m\.|\u0635|\u0645)?$", _re.I)
 _DATE_RE = _re.compile(r"^\d{1,2}/\d{1,2}/\d{4}$")
 PAPER, INK, RED, MUTE, SOFT = "#EEE9E0", "#181A20", "#A82A24", "#7E786E", "#3A3630"
-DIAL_CX, DIAL_CY, DIAL_R, DIAL_LOFF = 540, 745, 205, 285
+DIAL_CX, DIAL_CY, DIAL_R, DIAL_LOFF = 540, 750, 205, 290
+
+_AR_MOVIES = {
+    "dune: part three": "\u062f\u0648\u0646: \u0627\u0644\u062c\u0632\u0621 \u0627\u0644\u062b\u0627\u0644\u062b",
+    "jumanji: open world": "\u062c\u0648\u0645\u0627\u0646\u062c\u064a: \u0627\u0644\u0639\u0627\u0644\u0645 \u0627\u0644\u0645\u0641\u062a\u0648\u062d",
+}
+_AR_BRANCHES = {
+    "city centre almaza": "\u0641\u0648\u0643\u0633 \u0633\u064a\u062a\u064a \u0633\u0646\u062a\u0631 \u0623\u0644\u0645\u0627\u0637\u0629",
+    "mall of egypt": "\u0641\u0648\u0643\u0633 \u0645\u0648\u0644 \u0645\u0635\u0631",
+}
+_AR_WEEKDAYS = ["\u0627\u0644\u0627\u062b\u0646\u064a\u0646", "\u0627\u0644\u062b\u0644\u0627\u062b\u0627\u0621",
+                "\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621", "\u0627\u0644\u062e\u0645\u064a\u0633",
+                "\u0627\u0644\u062c\u0645\u0639\u0629", "\u0627\u0644\u0633\u0628\u062a",
+                "\u0627\u0644\u0623\u062d\u062f"]
+_AR_MONTHS = ["\u064a\u0646\u0627\u064a\u0631", "\u0641\u0628\u0631\u0627\u064a\u0631", "\u0645\u0627\u0631\u0633",
+              "\u0623\u0628\u0631\u064a\u0644", "\u0645\u0627\u064a\u0648", "\u064a\u0648\u0646\u064a\u0648",
+              "\u064a\u0648\u0644\u064a\u0648", "\u0623\u063a\u0633\u0637\u0633", "\u0633\u0628\u062a\u0645\u0628\u0631",
+              "\u0623\u0643\u062a\u0648\u0628\u0631", "\u0646\u0648\u0641\u0645\u0628\u0631", "\u062f\u064a\u0633\u0645\u0628\u0631"]
+_AR_MARK = {"am": "\u0635", "pm": "\u0645", "a.m.": "\u0635", "p.m.": "\u0645"}
+
+
+def _ar_movie(name):
+    return _AR_MOVIES.get(str(name).strip().lower(), name)
+
+
+def _ar_branch(name):
+    return _AR_BRANCHES.get(str(name).strip().lower(), name)
+
+
+def _ar_date(text):
+    """18/12/2026 -> الجمعة 18 ديسمبر 2026. Anything else is passed through."""
+    m = _re.match(r"^(\d{1,2})/(\d{1,2})/(\d{4})$", str(text).strip())
+    if not m:
+        return text
+    day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    try:
+        weekday = _dt.date(year, month, day).weekday()
+    except ValueError:
+        return text
+    return "%s %d %s %d" % (_AR_WEEKDAYS[weekday], day, _AR_MONTHS[month - 1], year)
+
+
+def _has_arabic(text):
+    return any("\u0600" <= ch <= "\u06ff" for ch in str(text))
+
+
+def _fam(text):
+    """Arabic first only when the string is Arabic, so Latin names keep their face."""
+    return "A,L,sans-serif" if _has_arabic(text) else "L,A,sans-serif"
 
 
 def _dial_data(rows):
@@ -151,7 +203,7 @@ def _dial_data(rows):
             m = _TIME_RE.match(part)
             if m and not item["time"]:
                 item["time"] = m.group(1)
-                item["marker"] = (m.group(2) or "").lower()
+                item["marker"] = _AR_MARK.get((m.group(2) or "").lower(), (m.group(2) or "").lower())
             elif _DATE_RE.match(part) and not item["day"]:
                 item["day"] = part
             elif not item["hall"]:
@@ -179,8 +231,11 @@ def _dial_title_size(movie):
     return 64 if n <= 20 else (54 if n <= 30 else (46 if n <= 42 else 40))
 
 
-def build_dial_html(badge, accent, movie, rows, footer, brand):
-    """HTML for the dial card. accent is unused: the dial keeps its own red."""
+def build_dial_html(badge, accent, movie, rows, footer, brand, sample=""):
+    """HTML for the dial card. accent is unused: the dial keeps its own red.
+
+    sample: when set, a full-width band marks the image as a design sample.
+    """
     place, date, hall, extra, sessions = _dial_data(rows)
     n = len(sessions)
     halls = {s["hall"] for s in sessions if s["hall"]}
@@ -190,6 +245,11 @@ def build_dial_html(badge, accent, movie, rows, footer, brand):
     days = {s["day"] for s in sessions if s["day"]}
     if not date and len(days) == 1:
         date = days.pop()
+
+    raw_date = date
+    movie = _ar_movie(movie)
+    place = _ar_branch(place)
+    date = _ar_date(date)
 
     svg = ['<svg width="700" height="700" viewBox="0 0 700 700" '
            'style="position:absolute;left:%dpx;top:%dpx">' % (DIAL_CX - 350, DIAL_CY - 350)]
@@ -210,21 +270,21 @@ def build_dial_html(badge, accent, movie, rows, footer, brand):
         svg.append('<circle cx="350" cy="350" r="217" fill="none" stroke="%s" stroke-width="5" '
                    'stroke-dasharray="%.1f %.1f" transform="rotate(-90 350 350)"/>'
                    % (RED, sweep, circ))
-    for ang in _dial_angles(n):
+    for ang in angles:
         a = _math.radians(ang - 90.0)
         svg.append('<circle cx="%.1f" cy="%.1f" r="11" fill="%s"/>' % (
             350 + DIAL_R * _math.cos(a), 350 + DIAL_R * _math.sin(a), RED))
     svg.append("</svg>")
 
     labels = []
-    for idx, ang in enumerate(_dial_angles(n)):
+    for idx, ang in enumerate(angles):
         s = sessions[idx]
         a = _math.radians(ang - 90.0)
         lx = DIAL_CX + DIAL_LOFF * _math.cos(a)
         ly = DIAL_CY + DIAL_LOFF * _math.sin(a)
         small = []
-        if s["day"] and s["day"] != date:
-            small.append(s["day"])
+        if s["day"] and s["day"] != raw_date:
+            small.append(_ar_date(s["day"]))
         if s["hall"] and s["hall"] != common_hall:
             small.append(s["hall"])
         labels.append(
@@ -241,10 +301,12 @@ def build_dial_html(badge, accent, movie, rows, footer, brand):
     if extra:
         center_small = (center_small + " \u00b7 " if center_small else "") + \
             "\u0648\u063a\u064a\u0631\u0647\u0627 \u0641\u064a \u0627\u0644\u0644\u064a\u0646\u0643"
+
     badge_html = ('<div class="badge"><span>%s</span></div>' % html.escape(badge)) if badge else ""
     venue_html = ('<div class="venue">%s</div>' % html.escape(place)) if place else ""
     date_html = ('<div class="date">%s</div>' % html.escape(date)) if date else ""
     foot_html = ('<div class="foot">%s</div>' % html.escape(footer)) if footer else ""
+    sample_html = ('<div class="sample">%s</div>' % html.escape(sample)) if sample else ""
 
     return """<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:L;src:url("file://%(f)s/NotoSans-Regular.ttf");font-weight:400}
@@ -255,40 +317,43 @@ def build_dial_html(badge, accent, movie, rows, footer, brand):
 html,body{width:%(W)dpx;height:%(H)dpx;overflow:hidden;background:%(paper)s}
 body{font-family:A,L,sans-serif;color:%(ink)s;position:relative;
 background:linear-gradient(180deg,#F2EEE7 0%%,#EAE4DA 100%%)}
-.head{position:absolute;left:70px;right:70px;top:92px;text-align:center}
-.badge{text-align:center}
+.head{position:absolute;left:70px;right:70px;top:70px;text-align:center}
 .badge span{display:inline-block;background:%(ink)s;color:#F6F1E7;font-size:26px;font-weight:700;
 padding:10px 30px;border-radius:999px}
-.title{margin-top:24px;font-family:L,A,sans-serif;font-weight:700;font-size:%(tsize)dpx;
+.title{margin-top:18px;font-family:%(titlefam)s;font-weight:700;font-size:%(tsize)dpx;
 line-height:1.14;unicode-bidi:plaintext;letter-spacing:-.5px}
-.venue{margin-top:14px;font-size:32px;color:%(soft)s;unicode-bidi:plaintext}
-.date{margin-top:6px;font-size:27px;color:%(mute)s;unicode-bidi:plaintext}
+.venue{margin-top:10px;font-size:32px;color:%(soft)s;unicode-bidi:plaintext;font-family:%(venuefam)s}
+.date{margin-top:4px;font-size:27px;color:%(mute)s;unicode-bidi:plaintext;font-family:%(datefam)s}
 .node{position:absolute;transform:translate(-50%%,-50%%);text-align:center;width:300px}
 .nt{font-family:L,sans-serif;font-size:46px;font-weight:700;line-height:1;letter-spacing:-1px}
-.nm{font-family:L,A,sans-serif;font-size:22px;color:%(mute)s;margin-top:4px}
+.nm{font-family:A,L,sans-serif;font-size:22px;color:%(mute)s;margin-top:4px}
 .nx{font-size:19px;color:%(mute)s;margin-top:2px;unicode-bidi:plaintext}
 .mid{position:absolute;left:0;right:0;top:%(midtop)dpx;text-align:center}
-.cb{font-family:L,A,sans-serif;font-size:%(cbsize)dpx;font-weight:700;color:%(red)s;unicode-bidi:plaintext}
+.cb{font-family:L,A,sans-serif;font-size:%(cbsize)dpx;font-weight:700;color:%(red)s;
+unicode-bidi:plaintext}
 .cs{margin-top:6px;font-size:26px;color:%(mute)s;unicode-bidi:plaintext}
-.pill{position:absolute;left:50%%;transform:translateX(-50%%);top:1112px;background:%(red)s;
+.pill{position:absolute;left:50%%;transform:translateX(-50%%);top:1166px;background:%(red)s;
 color:#F7F2E8;font-size:28px;font-weight:700;padding:20px 46px;border-radius:36px}
 .brand{position:absolute;left:0;right:0;bottom:16px;text-align:center;font-family:L,sans-serif;
 font-weight:700;font-size:19px;letter-spacing:6px;color:#A79E8F}
 .foot{position:absolute;right:70px;bottom:56px;font-size:22px;color:%(mute)s;unicode-bidi:plaintext}
+.sample{position:absolute;left:0;right:0;top:1268px;height:82px;background:%(red)s;color:#FBF6EC;
+font-size:28px;font-weight:700;line-height:82px;text-align:center;letter-spacing:.5px}
 </style></head><body>
-%(badge)s
-<div class="head"><div class="title">%(movie)s</div>%(venue)s%(date)s</div>
+<div class="head">%(badge)s<div class="title">%(movie)s</div>%(venue)s%(date)s</div>
 %(svg)s
 %(labels)s
 <div class="mid"><div class="cb">%(cb)s</div><div class="cs">%(cs)s</div></div>
 <div class="pill">\u0627\u062d\u062c\u0632 \u0645\u0646 \u0627\u0644\u0644\u064a\u0646\u0643</div>
 %(foot)s<div class="brand">%(brand)s</div>
+%(sample)s
 </body></html>""" % dict(
         f=FONTS, W=DIAL_W, H=DIAL_H, paper=PAPER, ink=INK, red=RED, mute=MUTE, soft=SOFT,
         tsize=_dial_title_size(movie), midtop=(DIAL_CY - 52), badge=badge_html,
         movie=html.escape(movie), venue=venue_html, date=date_html, svg="".join(svg),
         labels="".join(labels), cb=html.escape(center_big), cs=html.escape(center_small),
-        foot=foot_html, brand=html.escape(brand), cbsize=center_big_size)
+        foot=foot_html, brand=html.escape(brand), cbsize=center_big_size,
+        titlefam=_fam(movie), venuefam=_fam(place), datefam=_fam(date), sample=sample_html)
 
 
 def _shoot(page_html, out_path, w, h):
@@ -314,12 +379,12 @@ def _shoot(page_html, out_path, w, h):
 
 
 def render_dial_png(out_path, badge, accent, movie, rows, poster_path=None,
-                    footer="", brand="VOX RADAR  EGYPT"):
+                    footer="", brand="VOX RADAR  EGYPT", sample=""):
     """Radial dial card. Same arguments as render_png; poster_path is ignored."""
     try:
         if not _dial_data(rows)[4]:
             return False  # no showtimes to place: let the caller fall back
-        return _shoot(build_dial_html(badge, accent, movie, rows, footer, brand),
+        return _shoot(build_dial_html(badge, accent, movie, rows, footer, brand, sample),
                       out_path, DIAL_W, DIAL_H)
     except Exception:
         return False
