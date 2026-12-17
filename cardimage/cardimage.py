@@ -317,6 +317,8 @@ def render_dial_png(out_path, badge, accent, movie, rows, poster_path=None,
                     footer="", brand="VOX RADAR  EGYPT"):
     """Radial dial card. Same arguments as render_png; poster_path is ignored."""
     try:
+        if not _dial_data(rows)[4]:
+            return False  # no showtimes to place: let the caller fall back
         return _shoot(build_dial_html(badge, accent, movie, rows, footer, brand),
                       out_path, DIAL_W, DIAL_H)
     except Exception:
